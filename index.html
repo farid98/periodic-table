@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Interactive Periodic Table</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --bg2: #161b22;
+    --panel: #1c2333;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #58a6ff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(1200px 800px at 70% -10%, #1a2440 0%, var(--bg) 55%);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    min-height: 100vh;
+    padding: 24px 20px 60px;
+  }
+  header { max-width: 1280px; margin: 0 auto 18px; }
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.5px; }
+  h1 span { color: var(--accent); }
+  .subtitle { color: var(--muted); margin-top: 4px; font-size: 14px; }
+
+  .controls {
+    max-width: 1280px; margin: 18px auto 14px;
+    display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+  }
+  .controls input[type="search"] {
+    background: var(--bg2); border: 1px solid #30363d; color: var(--text);
+    padding: 8px 12px; border-radius: 8px; font-size: 14px; width: 220px; outline: none;
+  }
+  .controls input[type="search"]:focus { border-color: var(--accent); }
+  .controls select {
+    background: var(--bg2); border: 1px solid #30363d; color: var(--text);
+    padding: 8px 10px; border-radius: 8px; font-size: 14px; outline: none; cursor: pointer;
+  }
+  .temp-control {
+    display: none; align-items: center; gap: 10px;
+    background: var(--bg2); border: 1px solid #30363d; border-radius: 8px; padding: 6px 14px;
+  }
+  .temp-control.visible { display: flex; }
+  .temp-control input[type="range"] { width: 220px; accent-color: var(--accent); }
+  .temp-readout { font-variant-numeric: tabular-nums; font-size: 13px; min-width: 150px; }
+  .temp-presets button {
+    background: none; border: 1px solid #30363d; color: var(--muted); border-radius: 6px;
+    font-size: 11px; padding: 3px 7px; cursor: pointer; margin-left: 4px;
+  }
+  .temp-presets button:hover { color: var(--text); border-color: var(--accent); }
+
+  .legend {
+    max-width: 1280px; margin: 0 auto 16px;
+    display: flex; flex-wrap: wrap; gap: 8px;
+  }
+  .chip {
+    display: flex; align-items: center; gap: 6px;
+    background: var(--bg2); border: 1px solid #30363d; border-radius: 999px;
+    padding: 5px 12px; font-size: 12px; cursor: pointer; user-select: none;
+    transition: all .15s ease; color: var(--muted);
+  }
+  .chip:hover { color: var(--text); transform: translateY(-1px); }
+  .chip.active { color: var(--text); border-color: currentColor; background: #21283b; }
+  .chip .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .chip .count { opacity: .6; }
+
+  .gradient-legend {
+    max-width: 1280px; margin: 0 auto 14px; display: none; align-items: center; gap: 10px;
+    font-size: 12px; color: var(--muted);
+  }
+  .gradient-legend.visible { display: flex; }
+  .gradient-bar { width: 240px; height: 10px; border-radius: 5px;
+    background: linear-gradient(90deg, hsl(225,80%,58%), hsl(170,80%,50%), hsl(90,80%,52%), hsl(45,90%,55%), hsl(5,85%,58%)); }
+
+  .table-wrap { max-width: 1280px; margin: 0 auto; overflow-x: auto; padding-bottom: 8px; }
+  .ptable {
+    display: grid;
+    grid-template-columns: repeat(18, minmax(54px, 1fr));
+    grid-template-rows: repeat(7, auto) 14px repeat(2, auto);
+    gap: 4px;
+    min-width: 1060px;
+  }
+  .el {
+    position: relative;
+    aspect-ratio: 1 / 1.08;
+    border-radius: 7px;
+    padding: 4px 5px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: transform .12s ease, box-shadow .12s ease, opacity .2s ease, filter .2s ease;
+    overflow: hidden;
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+  }
+  .el:hover {
+    transform: scale(1.18);
+    z-index: 5;
+    box-shadow: 0 6px 24px rgba(0,0,0,.6);
+  }
+  .el .num { position: absolute; top: 3px; left: 5px; font-size: 9px; opacity: .75; }
+  .el .sym { font-size: 19px; font-weight: 700; line-height: 1.1; margin-top: 4px; }
+  .el .nm { font-size: 8px; opacity: .8; white-space: nowrap; overflow: hidden; max-width: 100%; text-overflow: ellipsis; }
+  .el .ms { font-size: 7.5px; opacity: .55; }
+  .el.dim { opacity: .12; filter: grayscale(.8); }
+  .el.dim:hover { opacity: .7; }
+  .placeholder {
+    border: 1px dashed #3a4356; border-radius: 7px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 9px; color: var(--muted); text-align: center; line-height: 1.4;
+    cursor: default; aspect-ratio: 1 / 1.08;
+  }
+
+  /* tooltip */
+  #tooltip {
+    position: fixed; pointer-events: none; z-index: 50;
+    background: #0b0f17ee; border: 1px solid #30363d; border-radius: 10px;
+    padding: 10px 12px; font-size: 12px; max-width: 260px;
+    box-shadow: 0 8px 30px rgba(0,0,0,.6); display: none; backdrop-filter: blur(6px);
+  }
+  #tooltip .t-name { font-size: 14px; font-weight: 700; }
+  #tooltip .t-cat { font-size: 11px; margin-bottom: 4px; }
+  #tooltip .t-row { color: var(--muted); }
+
+  /* detail panel */
+  #overlay {
+    position: fixed; inset: 0; background: rgba(5,8,14,.55); z-index: 90;
+    opacity: 0; pointer-events: none; transition: opacity .25s ease; backdrop-filter: blur(2px);
+  }
+  #overlay.open { opacity: 1; pointer-events: auto; }
+  #panel {
+    position: fixed; top: 0; right: 0; height: 100vh; width: min(420px, 100vw);
+    background: var(--panel); border-left: 1px solid #30363d; z-index: 100;
+    transform: translateX(105%); transition: transform .28s cubic-bezier(.2,.8,.25,1);
+    overflow-y: auto; padding: 24px;
+  }
+  #panel.open { transform: translateX(0); }
+  #panel .close {
+    position: absolute; top: 14px; right: 14px;
+    background: var(--bg2); border: 1px solid #30363d; color: var(--muted);
+    border-radius: 8px; width: 32px; height: 32px; font-size: 16px; cursor: pointer;
+  }
+  #panel .close:hover { color: var(--text); }
+  .p-head { display: flex; align-items: center; gap: 16px; margin-bottom: 6px; }
+  .p-sym {
+    width: 76px; height: 76px; border-radius: 14px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 32px; font-weight: 800;
+  }
+  .p-name { font-size: 24px; font-weight: 700; }
+  .p-cat { font-size: 13px; margin-top: 2px; }
+  .p-meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .atom-box { display: flex; justify-content: center; margin: 14px 0 4px; }
+  .atom-caption { text-align: center; color: var(--muted); font-size: 11px; margin-bottom: 14px; }
+  .orbitg { transform-origin: 130px 130px; animation: spin linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0; }
+  .stat {
+    background: var(--bg2); border: 1px solid #2b3240; border-radius: 10px; padding: 10px 12px;
+  }
+  .stat .k { font-size: 10px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
+  .stat .v { font-size: 14px; font-weight: 600; margin-top: 3px; }
+  .stat .sub { font-size: 10.5px; color: var(--muted); margin-top: 1px; }
+  .fact {
+    background: linear-gradient(135deg, #1d2a45, #1a2236);
+    border: 1px solid #2e4368; border-radius: 12px; padding: 14px 16px; margin-top: 6px;
+    font-size: 13.5px; line-height: 1.55;
+  }
+  .fact .fk { font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: var(--accent); margin-bottom: 6px; font-weight: 700; }
+
+  .records {
+    max-width: 1280px; margin: 26px auto 0;
+    display: flex; flex-wrap: wrap; gap: 10px;
+  }
+  .rec {
+    background: var(--bg2); border: 1px solid #30363d; border-radius: 12px;
+    padding: 10px 14px; font-size: 12px; color: var(--muted); cursor: pointer;
+    transition: all .15s ease;
+  }
+  .rec:hover { border-color: var(--accent); color: var(--text); transform: translateY(-2px); }
+  .rec b { color: var(--text); display: block; font-size: 13px; margin-bottom: 2px; }
+
+  footer { max-width: 1280px; margin: 28px auto 0; color: #525a66; font-size: 11.5px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>The <span>Interactive</span> Periodic Table</h1>
+  <p class="subtitle">Hover for a quick look · click any element for stats, an animated atom &amp; a fun fact · try the temperature slider to watch matter change state</p>
+</header>
+
+<div class="controls">
+  <input type="search" id="search" placeholder="Search name, symbol or number…">
+  <select id="mode">
+    <option value="cat">Color by: Category</option>
+    <option value="state">Color by: State at temperature 🌡️</option>
+    <option value="en">Heatmap: Electronegativity</option>
+    <option value="density">Heatmap: Density</option>
+    <option value="melt">Heatmap: Melting point</option>
+    <option value="mass">Heatmap: Atomic mass</option>
+    <option value="year">Heatmap: Year discovered</option>
+  </select>
+  <div class="temp-control" id="tempControl">
+    <input type="range" id="tempSlider" min="0" max="6000" step="5" value="293">
+    <span class="temp-readout" id="tempReadout"></span>
+    <span class="temp-presets">
+      <button data-t="77">LN₂</button>
+      <button data-t="293">Room</button>
+      <button data-t="373">Boiling H₂O</button>
+      <button data-t="1811">Lava+</button>
+      <button data-t="5778">Sun ☀️</button>
+    </span>
+  </div>
+</div>
+
+<div class="legend" id="legend"></div>
+<div class="gradient-legend" id="gradLegend">
+  <span id="gradMin"></span><div class="gradient-bar"></div><span id="gradMax"></span>
+  <span style="margin-left:8px">· gray = no data</span>
+</div>
+
+<div class="table-wrap"><div class="ptable" id="ptable"></div></div>
+
+<div class="records" id="records"></div>
+
+<footer>118 elements · 94 occur naturally on Earth · temperatures in kelvin · densities in g/cm³ (g/L for gases) · superheavy element properties are predicted or unknown</footer>
+
+<div id="tooltip"></div>
+<div id="overlay"></div>
+<aside id="panel"><button class="close" id="closeBtn">✕</button><div id="panelBody"></div></aside>
+
+<script>
+const CATS = [
+  { name: "Alkali metal",        color: "#ff4d5a" },
+  { name: "Alkaline earth metal",color: "#ffa116" },
+  { name: "Transition metal",    color: "#ffd028" },
+  { name: "Post-transition metal",color:"#55d66b" },
+  { name: "Metalloid",           color: "#2adfc6" },
+  { name: "Reactive nonmetal",   color: "#3fa7ff" },
+  { name: "Halogen",             color: "#6c7cff" },
+  { name: "Noble gas",           color: "#b86bff" },
+  { name: "Lanthanide",          color: "#ff8fd8" },
+  { name: "Actinide",            color: "#ec4899" },
+  { name: "Unknown properties",  color: "#9aa5b1" },
+];
+
+// [num, sym, name, mass, cat, group, period, electronegativity, density, meltK, boilK, year(0=ancient), shells, fact]
+const E = [
+[1,"H","Hydrogen",1.008,5,1,1,2.20,0.00008988,13.99,20.27,1766,[1],"Makes up about 75% of all normal matter in the universe."],
+[2,"He","Helium",4.0026,7,18,1,null,0.0001785,0.95,4.22,1868,[2],"Discovered on the Sun (1868) before it was ever found on Earth."],
+[3,"Li","Lithium",6.94,0,1,2,0.98,0.534,453.65,1603,1817,[2,1],"Light enough to float on water — and it powers your phone battery."],
+[4,"Be","Beryllium",9.0122,1,2,2,1.57,1.85,1560,2742,1798,[2,2],"The James Webb Space Telescope's golden mirrors are beryllium underneath."],
+[5,"B","Boron",10.81,4,13,2,2.04,2.34,2349,4200,1808,[2,3],"Essential in heat-proof borosilicate glass like Pyrex."],
+[6,"C","Carbon",12.011,5,14,2,2.55,2.267,3823,4098,0,[2,4],"Diamond and pencil graphite are the exact same element."],
+[7,"N","Nitrogen",14.007,5,15,2,3.04,0.0012506,63.15,77.36,1772,[2,5],"Makes up 78% of every breath you take."],
+[8,"O","Oxygen",15.999,5,16,2,3.44,0.001429,54.36,90.19,1774,[2,6],"Liquid oxygen is pale blue and sticks to magnets."],
+[9,"F","Fluorine",18.998,6,17,2,3.98,0.001696,53.48,85.03,1886,[2,7],"The most reactive element — it even attacks glass."],
+[10,"Ne","Neon",20.180,7,18,2,null,0.0008999,24.56,27.07,1898,[2,8],"Gives classic signs their red-orange glow; other 'neon' colors are other gases."],
+[11,"Na","Sodium",22.990,0,1,3,0.93,0.971,370.94,1156,1807,[2,8,1],"Explodes on contact with water — yet it's half of harmless table salt."],
+[12,"Mg","Magnesium",24.305,1,2,3,1.31,1.738,923,1363,1755,[2,8,2],"Burns so bright it powered early photography flashes."],
+[13,"Al","Aluminium",26.982,3,13,3,1.61,2.698,933.47,2792,1825,[2,8,3],"Once pricier than gold — Napoleon III served honored guests on aluminium plates."],
+[14,"Si","Silicon",28.085,4,14,3,1.90,2.3296,1687,3538,1824,[2,8,4],"The heart of every computer chip — hence 'Silicon Valley'."],
+[15,"P","Phosphorus",30.974,5,15,3,2.19,1.82,317.3,553.65,1669,[2,8,5],"First isolated by an alchemist boiling down 1,500 gallons of urine."],
+[16,"S","Sulfur",32.06,5,16,3,2.58,2.067,388.36,717.8,0,[2,8,6],"Burns with an eerie blue flame; volcanoes are full of it."],
+[17,"Cl","Chlorine",35.45,6,17,3,3.16,0.003214,171.6,239.11,1774,[2,8,7],"Disinfects your pool water — and was used as a weapon in WWI."],
+[18,"Ar","Argon",39.948,7,18,3,null,0.0017837,83.8,87.3,1894,[2,8,8],"Its name means 'lazy' in Greek because it reacts with almost nothing."],
+[19,"K","Potassium",39.098,0,1,4,0.82,0.862,336.53,1032,1807,[2,8,8,1],"Bananas are very slightly radioactive thanks to potassium-40."],
+[20,"Ca","Calcium",40.078,1,2,4,1.00,1.54,1115,1757,1808,[2,8,8,2],"About 1 kg of your body weight is this metal — almost all of it in bone."],
+[21,"Sc","Scandium",44.956,2,3,4,1.36,2.989,1814,3109,1879,[2,8,9,2],"Added to aluminium in high-end bike frames and fighter jets."],
+[22,"Ti","Titanium",47.867,2,4,4,1.54,4.54,1941,3560,1791,[2,8,10,2],"As strong as steel but 45% lighter — used in hip implants and spacecraft."],
+[23,"V","Vanadium",50.942,2,5,4,1.63,6.11,2183,3680,1801,[2,8,11,2],"Named after Vanadís, Norse goddess of beauty, for its rainbow of colorful salts."],
+[24,"Cr","Chromium",51.996,2,6,4,1.66,7.15,2180,2944,1797,[2,8,13,1],"Gives rubies their red and emeralds their green."],
+[25,"Mn","Manganese",54.938,2,7,4,1.55,7.44,1519,2334,1774,[2,8,13,2],"Cave painters were using manganese pigments 17,000 years ago."],
+[26,"Fe","Iron",55.845,2,8,4,1.83,7.874,1811,3134,0,[2,8,14,2],"Earth's core is mostly iron — it's why the planet has a magnetic field."],
+[27,"Co","Cobalt",58.933,2,9,4,1.88,8.86,1768,3200,1735,[2,8,15,2],"Named after 'kobolds' — goblins that German miners blamed for cursed ore."],
+[28,"Ni","Nickel",58.693,2,10,4,1.91,8.912,1728,3186,1751,[2,8,16,2],"Most meteorites contain nickel — a quick way to identify a space rock."],
+[29,"Cu","Copper",63.546,2,11,4,1.90,8.96,1357.77,2835,0,[2,8,18,1],"Naturally antimicrobial — brass doorknobs slowly disinfect themselves."],
+[30,"Zn","Zinc",65.38,2,12,4,1.65,7.134,692.68,1180,0,[2,8,18,2],"Bolted to ship hulls as a 'sacrificial' metal so the steel doesn't rust."],
+[31,"Ga","Gallium",69.723,3,13,4,1.81,5.907,302.91,2673,1875,[2,8,18,3],"A solid metal that melts in the palm of your hand (29.8 °C)."],
+[32,"Ge","Germanium",72.630,4,14,4,2.01,5.323,1211.4,3106,1886,[2,8,18,4],"Powered the very first transistor in 1947, before silicon took over."],
+[33,"As","Arsenic",74.922,4,15,4,2.18,5.776,1090,887,0,[2,8,18,5],"Victorian wallpaper dyed with arsenic green quietly poisoned whole households."],
+[34,"Se","Selenium",78.971,5,16,4,2.55,4.809,494,958,1817,[2,8,18,6],"Conducts electricity better in light — early photocopiers depended on it."],
+[35,"Br","Bromine",79.904,6,17,4,2.96,3.122,265.8,332,1826,[2,8,18,7],"One of only two elements that are liquid at room temperature."],
+[36,"Kr","Krypton",83.798,7,18,4,3.00,0.003733,115.79,119.93,1898,[2,8,18,8],"From 1960–1983 the metre was officially defined by krypton's orange light."],
+[37,"Rb","Rubidium",85.468,0,1,5,0.82,1.532,312.46,961,1861,[2,8,18,8,1],"Keeps time in atomic clocks aboard GPS satellites."],
+[38,"Sr","Strontium",87.62,1,2,5,0.95,2.64,1050,1655,1790,[2,8,18,8,2],"Makes fireworks burn crimson red."],
+[39,"Y","Yttrium",88.906,2,3,5,1.22,4.469,1799,3609,1794,[2,8,18,9,2],"A yttrium compound (YBCO) was the first superconductor to work above liquid-nitrogen temperature."],
+[40,"Zr","Zirconium",91.224,2,4,5,1.33,6.506,2128,4682,1789,[2,8,18,10,2],"Clads nuclear fuel rods because it barely absorbs neutrons."],
+[41,"Nb","Niobium",92.906,2,5,5,1.6,8.57,2750,5017,1801,[2,8,18,12,1],"Superconducting niobium magnets power MRI machines and the Large Hadron Collider."],
+[42,"Mo","Molybdenum",95.95,2,6,5,2.16,10.22,2896,4912,1781,[2,8,18,13,1],"Plants need it to fix nitrogen — no molybdenum, no life as we know it."],
+[43,"Tc","Technetium",98,2,7,5,1.9,11.5,2430,4538,1937,[2,8,18,13,2],"The first element ever made artificially — and a workhorse of medical imaging."],
+[44,"Ru","Ruthenium",101.07,2,8,5,2.2,12.37,2607,4423,1844,[2,8,18,15,1],"Hardens the platinum tips of fine fountain-pen nibs."],
+[45,"Rh","Rhodium",102.91,2,9,5,2.28,12.41,2237,3968,1803,[2,8,18,16,1],"Often the priciest metal on Earth — it scrubs your car's exhaust clean."],
+[46,"Pd","Palladium",106.42,2,10,5,2.20,12.02,1828.05,3236,1803,[2,8,18,18],"Can soak up 900 times its own volume of hydrogen gas."],
+[47,"Ag","Silver",107.87,2,11,5,1.93,10.501,1234.93,2435,0,[2,8,18,18,1],"The best electrical conductor of any element — better than copper or gold."],
+[48,"Cd","Cadmium",112.41,2,12,5,1.69,8.69,594.22,1040,1817,[2,8,18,18,2],"Van Gogh's blazing yellows were cadmium paints."],
+[49,"In","Indium",114.82,3,13,5,1.78,7.31,429.75,2345,1863,[2,8,18,18,3],"Soft enough to bite — and coats every touchscreen as indium tin oxide."],
+[50,"Sn","Tin",118.71,3,14,5,1.96,7.287,505.08,2875,0,[2,8,18,18,4],"Bend a bar of tin and it audibly 'cries' as its crystals shear."],
+[51,"Sb","Antimony",121.76,4,15,5,2.05,6.685,903.78,1860,0,[2,8,18,18,5],"Ancient Egyptians wore it as kohl eyeliner."],
+[52,"Te","Tellurium",127.60,4,16,5,2.1,6.232,722.66,1261,1782,[2,8,18,18,6],"Inhale a trace and you'll smell of garlic for weeks."],
+[53,"I","Iodine",126.90,6,17,5,2.66,4.93,386.85,457.4,1811,[2,8,18,18,7],"Gently heated, it skips being liquid and sublimes into violet vapor."],
+[54,"Xe","Xenon",131.29,7,18,5,2.6,0.005887,161.4,165.03,1898,[2,8,18,18,8],"Shot out of ion engines to propel spacecraft."],
+[55,"Cs","Caesium",132.91,0,1,6,0.79,1.873,301.59,944,1860,[2,8,18,18,8,1],"Defines the second: exactly 9,192,631,770 vibrations of a caesium atom."],
+[56,"Ba","Barium",137.33,1,2,6,0.89,3.594,1000,2170,1808,[2,8,18,18,8,2],"Drink a barium 'milkshake' and your digestive tract shows up on X-rays."],
+[57,"La","Lanthanum",138.91,8,0,6,1.10,6.145,1193,3737,1839,[2,8,18,18,9,2],"Hybrid car batteries contain kilograms of lanthanum."],
+[58,"Ce","Cerium",140.12,8,0,6,1.12,6.77,1068,3716,1803,[2,8,18,19,9,2],"Lighter 'flints' are mostly cerium — it sparks when scratched."],
+[59,"Pr","Praseodymium",140.91,8,0,6,1.13,6.773,1208,3793,1885,[2,8,18,21,8,2],"Tints welders' goggles to block the torch's yellow glare."],
+[60,"Nd","Neodymium",144.24,8,0,6,1.14,7.007,1297,3347,1885,[2,8,18,22,8,2],"Makes the strongest permanent magnets known — in headphones and wind turbines."],
+[61,"Pm","Promethium",145,8,0,6,null,7.26,1315,3273,1945,[2,8,18,23,8,2],"The only lanthanide with no stable form — its salts glow in the dark."],
+[62,"Sm","Samarium",150.36,8,0,6,1.17,7.52,1345,2067,1879,[2,8,18,24,8,2],"Samarium-cobalt magnets keep working past 500 °C."],
+[63,"Eu","Europium",151.96,8,0,6,null,5.243,1099,1802,1901,[2,8,18,25,8,2],"Euro banknotes glow red under UV thanks to europium — an anti-forgery trick."],
+[64,"Gd","Gadolinium",157.25,8,0,6,1.20,7.895,1585,3546,1880,[2,8,18,25,9,2],"Injected as MRI contrast; also the best neutron absorber known."],
+[65,"Tb","Terbium",158.93,8,0,6,null,8.229,1629,3503,1843,[2,8,18,27,8,2],"The green glow in many screens and LEDs."],
+[66,"Dy","Dysprosium",162.50,8,0,6,1.22,8.55,1680,2840,1886,[2,8,18,28,8,2],"Greek for 'hard to get at' — now critical for electric-car motors."],
+[67,"Ho","Holmium",164.93,8,0,6,1.23,8.795,1734,2993,1878,[2,8,18,29,8,2],"The most magnetic element — used to focus MRI fields."],
+[68,"Er","Erbium",167.26,8,0,6,1.24,9.066,1802,3141,1842,[2,8,18,30,8,2],"Amplifies the light pulses racing through undersea fiber-optic cables."],
+[69,"Tm","Thulium",168.93,8,0,6,1.25,9.321,1818,2223,1879,[2,8,18,31,8,2],"The rarest stable lanthanide; powers portable X-ray machines."],
+[70,"Yb","Ytterbium",173.05,8,0,6,null,6.965,1097,1469,1878,[2,8,18,32,8,2],"One of four elements named after one tiny Swedish village: Ytterby."],
+[71,"Lu","Lutetium",174.97,8,0,6,1.27,9.84,1925,3675,1907,[2,8,18,32,9,2],"The detector crystals in PET scanners are lutetium-based."],
+[72,"Hf","Hafnium",178.49,2,4,6,1.3,13.69,2506,4876,1923,[2,8,18,32,10,2],"So chemically similar to zirconium it took a century to tell them apart."],
+[73,"Ta","Tantalum",180.95,2,5,6,1.5,16.654,3290,5731,1802,[2,8,18,32,11,2],"So body-friendly it's used for skull plates — and it's in your phone's capacitors."],
+[74,"W","Tungsten",183.84,2,6,6,2.36,19.25,3695,5828,1783,[2,8,18,32,12,2],"Highest melting point of any metal: 3,422 °C. Old light-bulb filaments were tungsten."],
+[75,"Re","Rhenium",186.21,2,7,6,1.9,21.02,3459,5869,1925,[2,8,18,32,13,2],"The last stable element ever discovered (1925); vital in jet-engine superalloys."],
+[76,"Os","Osmium",190.23,2,8,6,2.2,22.59,3306,5285,1803,[2,8,18,32,14,2],"The densest element — a one-litre brick would weigh 22.6 kg."],
+[77,"Ir","Iridium",192.22,2,9,6,2.20,22.56,2719,4701,1803,[2,8,18,32,15,2],"A worldwide iridium-rich layer marks the asteroid impact that ended the dinosaurs."],
+[78,"Pt","Platinum",195.08,2,10,6,2.28,21.46,2041.4,4098,1735,[2,8,18,32,17,1],"The kilogram was defined by a platinum-iridium cylinder until 2019."],
+[79,"Au","Gold",196.97,2,11,6,2.54,19.282,1337.33,3129,0,[2,8,18,32,18,1],"All the gold ever mined would fit in a cube about 22 metres on a side."],
+[80,"Hg","Mercury",200.59,2,12,6,2.00,13.5336,234.43,629.88,0,[2,8,18,32,18,2],"The only metal that's liquid at room temperature."],
+[81,"Tl","Thallium",204.38,3,13,6,1.62,11.85,577,1746,1861,[2,8,18,32,18,3],"Colorless, odorless and deadly — nicknamed 'the poisoner's poison'."],
+[82,"Pb","Lead",207.2,3,14,6,2.33,11.342,600.61,2022,0,[2,8,18,32,18,4],"Roman water pipes were lead — Latin 'plumbum' gave us Pb and the word 'plumber'."],
+[83,"Bi","Bismuth",208.98,3,15,6,2.02,9.807,544.7,1837,0,[2,8,18,32,18,5],"Grows surreal rainbow 'staircase' crystals; its half-life is a billion times the universe's age."],
+[84,"Po","Polonium",209,3,16,6,2.0,9.32,527,1235,1898,[2,8,18,32,18,6],"Discovered by Marie Curie and named for her homeland, Poland."],
+[85,"At","Astatine",210,6,17,6,2.2,7,575,610,1940,[2,8,18,32,18,7],"The rarest natural element — under 30 grams exist in Earth's crust at any moment."],
+[86,"Rn","Radon",222,7,18,6,null,0.00973,202,211.3,1900,[2,8,18,32,18,8],"A radioactive gas that seeps up from the ground into basements."],
+[87,"Fr","Francium",223,0,1,7,0.7,1.87,300,950,1939,[2,8,18,32,18,8,1],"So unstable that nobody has ever seen a visible piece of it."],
+[88,"Ra","Radium",226,1,2,7,0.9,5.5,973,2010,1898,[2,8,18,32,18,8,2],"Once painted on watch dials to make them glow — with tragic results for the painters."],
+[89,"Ac","Actinium",227,9,0,7,1.1,10.07,1323,3471,1899,[2,8,18,32,18,9,2],"Glows pale blue in the dark from its own intense radioactivity."],
+[90,"Th","Thorium",232.04,9,0,7,1.3,11.72,2115,5061,1829,[2,8,18,32,18,10,2],"Camping-lantern mantles once glowed white-hot thanks to thorium."],
+[91,"Pa","Protactinium",231.04,9,0,7,1.5,15.37,1841,4300,1913,[2,8,18,32,20,9,2],"One of the rarest and most expensive naturally occurring elements."],
+[92,"U","Uranium",238.03,9,0,7,1.38,18.95,1405.3,4404,1789,[2,8,18,32,21,9,2],"Long before the atomic age, it tinted glassware a fluorescent green."],
+[93,"Np","Neptunium",237,9,0,7,1.36,20.45,917,4273,1940,[2,8,18,32,22,9,2],"Past Uranus comes Neptune; past uranium comes neptunium."],
+[94,"Pu","Plutonium",244,9,0,7,1.28,19.84,912.5,3501,1940,[2,8,18,32,24,8,2],"A lump feels warm to the touch — heat from its own radioactive decay."],
+[95,"Am","Americium",243,9,0,7,1.3,13.69,1449,2880,1944,[2,8,18,32,25,8,2],"There's a tiny speck of it inside your smoke detector right now."],
+[96,"Cm","Curium",247,9,0,7,1.3,13.51,1613,3383,1944,[2,8,18,32,25,9,2],"Named for Marie and Pierre Curie; powered instruments on Mars rovers."],
+[97,"Bk","Berkelium",247,9,0,7,1.3,14.79,1259,2900,1949,[2,8,18,32,27,8,2],"Named after Berkeley, California, where it was first created."],
+[98,"Cf","Californium",251,9,0,7,1.3,15.1,1173,1743,1950,[2,8,18,32,28,8,2],"Roughly $27 million per gram — used to kick-start nuclear reactors."],
+[99,"Es","Einsteinium",252,9,0,7,1.3,8.84,1133,null,1952,[2,8,18,32,29,8,2],"First found in the radioactive debris of the 1952 hydrogen-bomb test."],
+[100,"Fm","Fermium",257,9,0,7,1.3,null,1800,null,1952,[2,8,18,32,30,8,2],"Also discovered in H-bomb fallout; named for Enrico Fermi."],
+[101,"Md","Mendelevium",258,9,0,7,1.3,null,1100,null,1955,[2,8,18,32,31,8,2],"Made one atom at a time — and named for Mendeleev, father of this very table."],
+[102,"No","Nobelium",259,9,0,7,1.3,null,1100,null,1958,[2,8,18,32,32,8,2],"Named for Alfred Nobel; it has only ever existed atom by atom."],
+[103,"Lr","Lawrencium",266,9,0,7,null,null,1900,null,1961,[2,8,18,32,32,8,3],"Named for Ernest Lawrence, inventor of the cyclotron particle accelerator."],
+[104,"Rf","Rutherfordium",267,2,4,7,null,null,null,null,1964,[2,8,18,32,32,10,2],"First of the 'superheavies' — its atoms survive minutes at best."],
+[105,"Db","Dubnium",268,2,5,7,null,null,null,null,1967,[2,8,18,32,32,11,2],"Named after Dubna, home of Russia's element-hunting laboratory."],
+[106,"Sg","Seaborgium",269,2,6,7,null,null,null,null,1974,[2,8,18,32,32,12,2],"The first element named after a living person: Glenn Seaborg."],
+[107,"Bh","Bohrium",270,2,7,7,null,null,null,null,1981,[2,8,18,32,32,13,2],"Named for Niels Bohr — its longest-lived form lasts under a minute."],
+[108,"Hs","Hassium",277,2,8,7,null,null,null,null,1984,[2,8,18,32,32,14,2],"Named for Hesse, Germany; predicted to be one of the densest substances possible."],
+[109,"Mt","Meitnerium",278,2,9,7,null,null,null,null,1982,[2,8,18,32,32,15,2],"Named for Lise Meitner, co-discoverer of nuclear fission."],
+[110,"Ds","Darmstadtium",281,2,10,7,null,null,null,null,1994,[2,8,18,32,32,16,2],"Named for Darmstadt, Germany, where its first atoms were created."],
+[111,"Rg","Roentgenium",282,2,11,7,null,null,null,null,1994,[2,8,18,32,32,17,2],"Named for Wilhelm Röntgen, discoverer of X-rays."],
+[112,"Cn","Copernicium",285,2,12,7,null,null,null,null,1996,[2,8,18,32,32,18,2],"Named for Copernicus; predicted to be a metal that may be liquid — or even a gas."],
+[113,"Nh","Nihonium",286,3,13,7,null,null,null,null,2004,[2,8,18,32,32,18,3],"The first element discovered in Asia — 'Nihon' means Japan."],
+[114,"Fl","Flerovium",289,3,14,7,null,null,null,null,1999,[2,8,18,32,32,18,4],"Sits near the predicted 'island of stability' for superheavy atoms."],
+[115,"Mc","Moscovium",290,3,15,7,null,null,null,null,2004,[2,8,18,32,32,18,5],"A star of UFO conspiracy lore years before it was actually synthesized."],
+[116,"Lv","Livermorium",293,3,16,7,null,null,null,null,2000,[2,8,18,32,32,18,6],"Named for the Lawrence Livermore National Laboratory."],
+[117,"Ts","Tennessine",294,10,17,7,null,null,null,null,2010,[2,8,18,32,32,18,7],"Named for Tennessee; only a handful of atoms have ever existed."],
+[118,"Og","Oganesson",294,10,18,7,null,null,null,null,2002,[2,8,18,32,32,18,8],"Named for Yuri Oganessian — one of only two elements named after a living person."],
+];
+
+const I = { num:0, sym:1, name:2, mass:3, cat:4, group:5, period:6, en:7, density:8, melt:9, boil:10, year:11, shells:12, fact:13 };
+
+const ptable = document.getElementById("ptable");
+const tooltip = document.getElementById("tooltip");
+const panel = document.getElementById("panel");
+const overlay = document.getElementById("overlay");
+const panelBody = document.getElementById("panelBody");
+const searchBox = document.getElementById("search");
+const modeSel = document.getElementById("mode");
+const tempControl = document.getElementById("tempControl");
+const tempSlider = document.getElementById("tempSlider");
+const tempReadout = document.getElementById("tempReadout");
+const gradLegend = document.getElementById("gradLegend");
+
+let activeCat = null;
+
+function gridPos(e) {
+  const n = e[I.num];
+  if (n >= 57 && n <= 71) return { col: n - 57 + 4, row: 9 };
+  if (n >= 89 && n <= 103) return { col: n - 89 + 4, row: 10 };
+  return { col: e[I.group], row: e[I.period] };
+}
+
+function fmtTemp(k) {
+  if (k == null) return "—";
+  return k.toLocaleString(undefined, {maximumFractionDigits: 0}) + " K (" + (k - 273.15).toLocaleString(undefined, {maximumFractionDigits: 0}) + " °C)";
+}
+function fmtDensity(d) {
+  if (d == null) return "—";
+  if (d < 0.01) return (d * 1000).toLocaleString(undefined, {maximumSignificantDigits: 4}) + " g/L (gas)";
+  return d + " g/cm³";
+}
+function stateAt(e, T) {
+  const m = e[I.melt], b = e[I.boil];
+  if (m == null && b == null) return "unknown";
+  if (m != null && T < m) return "solid";
+  if (b != null && T >= b) return "gas";
+  if (m == null) return T >= b ? "gas" : "unknown";
+  return "liquid";
+}
+const STATE_COLORS = { solid: "#4f7df9", liquid: "#2dd4bf", gas: "#ff8a3d", unknown: "#5a6372" };
+
+function heatColor(t) { return `hsl(${225 - 220 * Math.max(0, Math.min(1, t))}, 80%, 56%)`; }
+
+const HEAT = {
+  en:      { label: "Electronegativity (Pauling)", get: e => e[I.en],      min: 0.7,  max: 3.98, fmt: v => v },
+  density: { label: "Density",  get: e => e[I.density] == null ? null : Math.log10(e[I.density]), min: Math.log10(0.00008988), max: Math.log10(22.59), fmt: v => v, isLog: true },
+  melt:    { label: "Melting point", get: e => e[I.melt],  min: 0, max: 3823, fmt: v => v },
+  mass:    { label: "Atomic mass",   get: e => e[I.mass],  min: 1, max: 295,  fmt: v => v },
+  year:    { label: "Year discovered", get: e => e[I.year] === 0 ? 1650 : e[I.year], min: 1650, max: 2010, fmt: v => v },
+};
+
+// ---------- build tiles ----------
+const tiles = {};
+E.forEach(e => {
+  const div = document.createElement("div");
+  div.className = "el";
+  const pos = gridPos(e);
+  div.style.gridColumn = pos.col;
+  div.style.gridRow = pos.row;
+  div.innerHTML = `<span class="num">${e[I.num]}</span><span class="sym">${e[I.sym]}</span><span class="nm">${e[I.name]}</span><span class="ms">${e[I.mass]}</span>`;
+  div.addEventListener("click", () => openPanel(e));
+  div.addEventListener("mousemove", ev => showTooltip(e, ev));
+  div.addEventListener("mouseleave", () => tooltip.style.display = "none");
+  ptable.appendChild(div);
+  tiles[e[I.num]] = div;
+});
+
+// f-block placeholders
+[["57–71","La–Lu",6,8],["89–103","Ac–Lr",7,9]].forEach(([range, names, row, catIdx]) => {
+  const d = document.createElement("div");
+  d.className = "placeholder";
+  d.innerHTML = `${range}<br>${names}`;
+  d.style.gridColumn = 3; d.style.gridRow = row;
+  d.style.borderColor = CATS[catIdx].color + "66";
+  d.style.color = CATS[catIdx].color;
+  ptable.appendChild(d);
+});
+
+// ---------- legend ----------
+const legend = document.getElementById("legend");
+CATS.forEach((c, i) => {
+  const count = E.filter(e => e[I.cat] === i).length;
+  if (!count) return;
+  const chip = document.createElement("div");
+  chip.className = "chip";
+  chip.innerHTML = `<span class="dot" style="background:${c.color}"></span>${c.name} <span class="count">${count}</span>`;
+  chip.addEventListener("click", () => {
+    activeCat = activeCat === i ? null : i;
+    document.querySelectorAll(".chip").forEach(ch => ch.classList.remove("active"));
+    if (activeCat !== null) chip.classList.add("active");
+    repaint();
+  });
+  legend.appendChild(chip);
+});
+
+// ---------- painting ----------
+function tileBase(el, color) {
+  el.style.background = color + "24";
+  el.style.borderColor = color + "59";
+  el.querySelector(".sym").style.color = color;
+}
+
+function repaint() {
+  const mode = modeSel.value;
+  const q = searchBox.value.trim().toLowerCase();
+  const T = +tempSlider.value;
+
+  tempControl.classList.toggle("visible", mode === "state");
+  gradLegend.classList.toggle("visible", mode in HEAT);
+  if (mode in HEAT) {
+    const h = HEAT[mode];
+    document.getElementById("gradMin").textContent = h.label + ": low";
+    document.getElementById("gradMax").textContent = "high";
+  }
+  tempReadout.textContent = `${T.toLocaleString()} K  ·  ${(T - 273.15).toLocaleString(undefined,{maximumFractionDigits:0})} °C`;
+
+  E.forEach(e => {
+    const el = tiles[e[I.num]];
+    let color;
+    if (mode === "cat") color = CATS[e[I.cat]].color;
+    else if (mode === "state") color = STATE_COLORS[stateAt(e, T)];
+    else {
+      const h = HEAT[mode];
+      const v = h.get(e);
+      color = v == null ? "#5a6372" : heatColor((v - h.min) / (h.max - h.min));
+    }
+    tileBase(el, color);
+
+    const matchQ = !q || e[I.name].toLowerCase().includes(q) || e[I.sym].toLowerCase() === q || String(e[I.num]) === q;
+    const matchCat = activeCat === null || e[I.cat] === activeCat;
+    el.classList.toggle("dim", !(matchQ && matchCat));
+  });
+}
+
+searchBox.addEventListener("input", repaint);
+modeSel.addEventListener("change", repaint);
+tempSlider.addEventListener("input", repaint);
+document.querySelectorAll(".temp-presets button").forEach(b =>
+  b.addEventListener("click", () => { tempSlider.value = b.dataset.t; repaint(); }));
+
+// ---------- tooltip ----------
+function showTooltip(e, ev) {
+  const mode = modeSel.value;
+  const c = CATS[e[I.cat]];
+  let extra = "";
+  if (mode === "state") {
+    const s = stateAt(e, +tempSlider.value);
+    extra = `<div class="t-row">State at ${(+tempSlider.value).toLocaleString()} K: <b style="color:${STATE_COLORS[s]}">${s}</b></div>`;
+  } else if (mode === "en") extra = `<div class="t-row">Electronegativity: <b>${e[I.en] ?? "—"}</b></div>`;
+  else if (mode === "density") extra = `<div class="t-row">Density: <b>${fmtDensity(e[I.density])}</b></div>`;
+  else if (mode === "melt") extra = `<div class="t-row">Melts: <b>${fmtTemp(e[I.melt])}</b></div>`;
+  else if (mode === "year") extra = `<div class="t-row">Discovered: <b>${e[I.year] === 0 ? "Ancient times" : e[I.year]}</b></div>`;
+
+  tooltip.innerHTML = `
+    <div class="t-name">${e[I.name]} <span style="color:${c.color}">${e[I.sym]}</span></div>
+    <div class="t-cat" style="color:${c.color}">${c.name}</div>
+    <div class="t-row">№ ${e[I.num]} · mass ${e[I.mass]} u</div>
+    ${extra}
+    <div class="t-row" style="margin-top:4px;opacity:.7">Click for full details →</div>`;
+  tooltip.style.display = "block";
+  const x = Math.min(ev.clientX + 16, window.innerWidth - 280);
+  const y = Math.min(ev.clientY + 16, window.innerHeight - 140);
+  tooltip.style.left = x + "px";
+  tooltip.style.top = y + "px";
+}
+
+// ---------- detail panel ----------
+function bohrSVG(shells, color) {
+  const cx = 130, cy = 130, size = 260;
+  const n = shells.length;
+  let svg = `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">`;
+  svg += `<circle cx="${cx}" cy="${cy}" r="11" fill="${color}" opacity="0.9"/>`;
+  svg += `<text x="${cx}" y="${cy + 3.5}" text-anchor="middle" font-size="9" fill="#0d1117" font-weight="700">+${shells.reduce((a,b)=>a+b,0)}</text>`;
+  shells.forEach((count, i) => {
+    const r = n === 1 ? 40 : 26 + i * (96 / (n - 1));
+    svg += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#3a4356" stroke-width="1"/>`;
+    const dur = 6 + i * 4;
+    const dir = i % 2 ? "" : "animation-direction:reverse;";
+    svg += `<g class="orbitg" style="animation-duration:${dur}s;${dir}">`;
+    const shown = Math.min(count, 18);
+    for (let j = 0; j < shown; j++) {
+      const a = (2 * Math.PI * j) / shown;
+      svg += `<circle cx="${cx + r * Math.cos(a)}" cy="${cy + r * Math.sin(a)}" r="3" fill="${color}"/>`;
+    }
+    svg += `</g>`;
+    if (count > 18) svg += `<text x="${cx + r + 4}" y="${cy - r - 2}" font-size="8" fill="#8b949e">×${count}</text>`;
+  });
+  svg += `</svg>`;
+  return svg;
+}
+
+function openPanel(e) {
+  const c = CATS[e[I.cat]];
+  const room = stateAt(e, 293);
+  const isPredicted = e[I.num] >= 104;
+  panelBody.innerHTML = `
+    <div class="p-head">
+      <div class="p-sym" style="background:${c.color}22;border:1px solid ${c.color}66;color:${c.color}">${e[I.sym]}</div>
+      <div>
+        <div class="p-name">${e[I.name]}</div>
+        <div class="p-cat" style="color:${c.color}">${c.name}</div>
+        <div class="p-meta">Element ${e[I.num]} · ${e[I.group] ? "Group " + e[I.group] + " · " : ""}Period ${e[I.period]}</div>
+      </div>
+    </div>
+    <div class="atom-box">${bohrSVG(e[I.shells], c.color)}</div>
+    <div class="atom-caption">Electron shells: ${e[I.shells].join(" · ")}${e[I.shells].some(s => s > 18) ? " (shells over 18 e⁻ shown abridged)" : ""}</div>
+    <div class="stat-grid">
+      <div class="stat"><div class="k">Atomic mass</div><div class="v">${e[I.mass]} u</div></div>
+      <div class="stat"><div class="k">State at 20 °C</div><div class="v" style="color:${STATE_COLORS[room]}">${room}</div></div>
+      <div class="stat"><div class="k">Melting point</div><div class="v">${fmtTemp(e[I.melt])}</div></div>
+      <div class="stat"><div class="k">Boiling point</div><div class="v">${fmtTemp(e[I.boil])}</div></div>
+      <div class="stat"><div class="k">Density</div><div class="v">${fmtDensity(e[I.density])}</div></div>
+      <div class="stat"><div class="k">Electronegativity</div><div class="v">${e[I.en] ?? "—"}</div></div>
+      <div class="stat" style="grid-column: span 2"><div class="k">Discovered</div><div class="v">${e[I.year] === 0 ? "Known since ancient times" : e[I.year]}</div>${isPredicted ? '<div class="sub">Synthetic superheavy — most properties are predicted or unmeasured</div>' : ""}</div>
+    </div>
+    <div class="fact"><div class="fk">✦ Fun fact</div>${e[I.fact]}</div>`;
+  panel.classList.add("open");
+  overlay.classList.add("open");
+}
+function closePanel() { panel.classList.remove("open"); overlay.classList.remove("open"); }
+document.getElementById("closeBtn").addEventListener("click", closePanel);
+overlay.addEventListener("click", closePanel);
+document.addEventListener("keydown", ev => { if (ev.key === "Escape") closePanel(); });
+
+// ---------- records ----------
+const RECORDS = [
+  { t: "Densest element", d: "Osmium — 22.59 g/cm³", n: 76 },
+  { t: "Highest-melting metal", d: "Tungsten — 3,695 K (3,422 °C)", n: 74 },
+  { t: "Most electronegative", d: "Fluorine — 3.98 on the Pauling scale", n: 9 },
+  { t: "Liquid at room temp", d: "Only mercury & bromine", n: 80 },
+  { t: "Most abundant in universe", d: "Hydrogen — ~75% of normal matter", n: 1 },
+  { t: "Never freezes", d: "Helium stays liquid at normal pressure, even at 0 K", n: 2 },
+  { t: "Rarest natural element", d: "Astatine — under 30 g on Earth at once", n: 85 },
+];
+const recBox = document.getElementById("records");
+RECORDS.forEach(r => {
+  const d = document.createElement("div");
+  d.className = "rec";
+  d.innerHTML = `<b>🏆 ${r.t}</b>${r.d}`;
+  d.addEventListener("click", () => openPanel(E[r.n - 1]));
+  recBox.appendChild(d);
+});
+
+repaint();
+</script>
+</body>
+</html>
